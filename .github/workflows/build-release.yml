@@ -135,16 +135,12 @@ jobs:
 
           | 架构版本 | 适用设备 |
           | --- | --- |
-          | \`arm64-v8a\` | ✅ 64 位 ARM，适用于绝大多数新款安卓手机（推荐） |
-          | \`armeabi-v7a\` | 适用于较老的 32 位安卓设备 |
-          | \`x86_64\` | 适用于 x86_64 模拟器 |
-          | \`x86\` | 适用于 x86 模拟器 |
-          | \`universal\` | 包含全部架构的通用包 |
+          | \`arm64-v8a\` | ✅ 仅提供 64 位 ARM 架构版本，适用于绝大多数新款安卓手机 |
 
-          本版本使用项目 debug 签名，可直接安装。安装完成后，请在 LSPosed 框架中激活模块并重启设备生效。
+          本版本仅发布 arm64-v8a APK。安装完成后，请在 LSPosed 框架中激活模块并重启设备生效。本版本使用项目 debug 签名，可直接安装。
           EOF
 
-          gh release create "$TAG" app/build/outputs/apk/release/*.apk \
+          gh release create "$TAG" app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
             --title "Sesame-AG v$VERSION_NAME" \
