@@ -79,7 +79,13 @@ jobs:
           VERSION_CODE: ${{ steps.ver.outputs.version_code }}
           SHORT_SHA: ${{ steps.ver.outputs.short_sha }}
         run: |
-          NOTES="Fork 自动构建：上游 Sesame-AG/Sesame-AG dev 分支 @ ${SHORT_SHA}（versionName ${VERSION_NAME} / versionCode ${VERSION_CODE}）。使用项目 debug 签名，可直接安装。"
+          HEADER="Fork 自动构建：上游 Sesame-AG/Sesame-AG dev 分支 @ ${SHORT_SHA}（versionName ${VERSION_NAME} / versionCode ${VERSION_CODE}）。使用项目 debug 签名，可直接安装。"
+          GEN="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq '.body' 2>/dev/null || true)"
+          if [ -n "$GEN" ]; then
+            NOTES="$(printf '%s\n\n## 更新日志\n%s\n' "$HEADER" "$GEN")"
+          else
+            NOTES="$HEADER"
+          fi
           gh release create "$TAG" app/build/outputs/apk/release/*.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
