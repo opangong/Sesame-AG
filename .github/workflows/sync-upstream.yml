@@ -12,7 +12,16 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Sync with upstream
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh repo sync "$GITHUB_REPOSITORY" --branch main
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync main and dev from upstream
+        run: |
+          git remote add upstream https://github.com/Sesame-AG/Sesame-AG.git
+          git fetch upstream main dev
+          for b in main dev; do
+            git push origin "refs/remotes/upstream/$b:refs/heads/$b"
+            echo "synced $b"
+          done
