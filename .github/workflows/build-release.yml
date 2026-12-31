@@ -29,10 +29,8 @@ jobs:
         run: |
           vn=$(sed -n 's/^appVersion=//p' gradle.properties | head -n1 | tr -d '\r')
           vc=$(git rev-list --count HEAD)
-          short=$(git rev-parse --short HEAD)
           echo "version_name=$vn" >> "$GITHUB_OUTPUT"
           echo "version_code=$vc" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$short" >> "$GITHUB_OUTPUT"
           echo "tag=${vc}-${vn}" >> "$GITHUB_OUTPUT"
 
       - name: Check existing release
@@ -77,18 +75,78 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           VERSION_CODE: ${{ steps.ver.outputs.version_code }}
-          SHORT_SHA: ${{ steps.ver.outputs.short_sha }}
+          TRIGGER: ${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || github.event.workflow_run.event }}
         run: |
-          HEADER="Fork 自动构建：上游 Sesame-AG/Sesame-AG dev 分支 @ ${SHORT_SHA}（versionName ${VERSION_NAME} / versionCode ${VERSION_CODE}）。使用项目 debug 签名，可直接安装。"
-          GEN="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq '.body' 2>/dev/null || true)"
-          if [ -n "$GEN" ]; then
-            NOTES="$(printf '%s\n\n## 更新日志\n%s\n' "$HEADER" "$GEN")"
-          else
-            NOTES="$HEADER"
+          set -euo pipefail
+
+          # 构建信息
+          BUILD_TIME="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
+          DEV_SHA="$(git rev-parse --short=8 HEAD)"
+          DEV_SUBJECT="$(git log -1 --format='%s')"
+          DEV_DATE="$(TZ=Asia/Shanghai git log -1 --format='%ci')"
+
+          # 原仓库 main 最新提交
+          git fetch -q --depth=1 https://github.com/Sesame-AG/Sesame-AG.git main:refs/remotes/upstream/main || true
+          MAIN_SHA="$(git rev-parse --short=8 refs/remotes/upstream/main)"
+          MAIN_SUBJECT="$(git log -1 --format='%s' refs/remotes/upstream/main)"
+          MAIN_DATE="$(TZ=Asia/Shanghai git log -1 --format='%ci' refs/remotes/upstream/main)"
+
+          # 本次同步更新（上一个 Release 以来的全部提交）
+          PREV_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            git fetch -q origin "refs/tags/$PREV_TAG:refs/tags/$PREV_TAG" 2>/dev/null || true
           fi
+          if [ -n "$PREV_TAG" ] && git rev-parse -q --verify "refs/tags/$PREV_TAG" >/dev/null 2>&1; then
+            RANGE="$PREV_TAG..HEAD"
+          elif git rev-parse -q --verify "HEAD~40" >/dev/null 2>&1; then
+            RANGE="HEAD~40..HEAD"
+          else
+            RANGE="$(git rev-list --max-parents=0 HEAD | tail -n1)..HEAD"
+          fi
+          COMMITS="$(git log "$RANGE" --pretty=format:'- [`%h`](https://github.com/'"$GITHUB_REPOSITORY"'/commit/%H) %s')"
+          if [ -z "$COMMITS" ]; then COMMITS="- 无新提交"; fi
+
+          cat > release-notes.md <<EOF
+          ## 📦 构建信息
+
+          - 版本号：v${VERSION_NAME}（versionCode ${VERSION_CODE}）
+          - 构建时间：${BUILD_TIME}
+          - 触发来源：${TRIGGER}
+
+          ## 📝 原仓库最新提交
+
+          ### dev 分支
+
+          - 提交哈希：\`${DEV_SHA}\`
+          - 提交说明：${DEV_SUBJECT}
+          - 提交时间：${DEV_DATE}
+
+          ### main 分支
+
+          - 提交哈希：\`${MAIN_SHA}\`
+          - 提交说明：${MAIN_SUBJECT}
+          - 提交时间：${MAIN_DATE}
+
+          ## 📤 本次同步更新（全部提交）
+
+          ${COMMITS}
+
+          ## 📱 下载说明
+
+          | 架构版本 | 适用设备 |
+          | --- | --- |
+          | \`arm64-v8a\` | ✅ 64 位 ARM，适用于绝大多数新款安卓手机（推荐） |
+          | \`armeabi-v7a\` | 适用于较老的 32 位安卓设备 |
+          | \`x86_64\` | 适用于 x86_64 模拟器 |
+          | \`x86\` | 适用于 x86 模拟器 |
+          | \`universal\` | 包含全部架构的通用包 |
+
+          本版本使用项目 debug 签名，可直接安装。安装完成后，请在 LSPosed 框架中激活模块并重启设备生效。
+          EOF
+
           gh release create "$TAG" app/build/outputs/apk/release/*.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
-            --title "Sesame-AG $VERSION_NAME (build $VERSION_CODE)" \
-            --notes "$NOTES" \
+            --title "Sesame-AG v$VERSION_NAME" \
+            --notes-file release-notes.md \
             --latest
